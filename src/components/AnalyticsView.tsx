@@ -5,26 +5,85 @@ import { useT } from '../i18n';
 import { COMPLIANCE_30D_DATA, COMPLIANCE_WEEKLY_DATA } from '../data/initialData';
 import { ErrorBoundary } from './ErrorBoundary';
 
-interface AnalyticsViewProps {
-  lang: Language;
+interface AnalyticsDayRow {
+  date: string;
+  incidents: number;
+  by_type: { helmet: number; vest: number; zone: number; fall: number; fire: number; other: number };
+  ppe_compliance_pct: number | null;
 }
 
-export function AnalyticsView({ lang }: AnalyticsViewProps) {
+interface AnalyticsViewProps {
+  lang: Language;
+  liveTrends?: AnalyticsDayRow[];
+}
+
+interface ChartRow {
+  day: string;
+  compliance: number | null;
+  violations: number;
+  helmets: number;
+  vests: number;
+  zones: number;
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+function buildLiveRows(trends: AnalyticsDayRow[]): { d7: ChartRow[]; d30: ChartRow[] } {
+  const d7 = trends.slice(-7).map((d) => {
+    const date = new Date(`${d.date}T00:00:00`);
+    return {
+      day: WEEKDAYS[date.getDay()],
+      compliance: d.ppe_compliance_pct,
+      violations: d.incidents,
+      helmets: d.by_type.helmet,
+      vests: d.by_type.vest,
+      zones: d.by_type.zone,
+    };
+  });
+
+  // Group the 30-day series into weekly buckets (W1..Wn).
+  const d30: ChartRow[] = [];
+  for (let i = 0; i < trends.length; i += 7) {
+    const chunk = trends.slice(i, i + 7);
+    const comps = chunk.map((c) => c.ppe_compliance_pct).filter((c): c is number => c != null);
+    d30.push({
+      day: `W${d30.length + 1}`,
+      compliance: comps.length ? Math.round((comps.reduce((a, b) => a + b, 0) / comps.length) * 10) / 10 : null,
+      violations: chunk.reduce((s, c) => s + c.incidents, 0),
+      helmets: chunk.reduce((s, c) => s + c.by_type.helmet, 0),
+      vests: chunk.reduce((s, c) => s + c.by_type.vest, 0),
+      zones: chunk.reduce((s, c) => s + c.by_type.zone, 0),
+    });
+  }
+  return { d7, d30 };
+}
+
+export function AnalyticsView({ lang, liveTrends }: AnalyticsViewProps) {
   const t = useT(lang);
   const [range, setRange] = useState<'7d' | '30d'>('7d');
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
-  const data = range === '7d' ? COMPLIANCE_WEEKLY_DATA : COMPLIANCE_30D_DATA;
-  const maxViolations = Math.max(...data.map((d) => d.violations));
-  const avgCompliance = (
-    data.reduce((sum, d) => sum + d.compliance, 0) / data.length
-  ).toFixed(1);
+  const live = liveTrends ? buildLiveRows(liveTrends) : null;
+  const data: ChartRow[] = live
+    ? range === '7d'
+      ? live.d7
+      : live.d30
+    : range === '7d'
+      ? COMPLIANCE_WEEKLY_DATA
+      : COMPLIANCE_30D_DATA;
+  const hasCompliance = data.some((d) => d.compliance != null);
+  const safeData = data.map((d) => ({ ...d, compliance: d.compliance ?? 0 }));
+  const maxViolations = Math.max(1, ...data.map((d) => d.violations));
+  const complianceVals = data.map((d) => d.compliance).filter((c): c is number => c != null);
+  const avgCompliance = complianceVals.length
+    ? (complianceVals.reduce((sum, c) => sum + c, 0) / complianceVals.length).toFixed(1)
+    : '—';
   const totalViolations = data.reduce((sum, d) => sum + d.violations, 0);
 
   const handleExportCsv = () => {
     const header = 'Period,PPE_Compliance_Pct,Total_Violations,No_Helmet,No_Vest,Zone_Intrusion\n';
     const rows = data
-      .map((d) => `${d.day},${d.compliance},${d.violations},${d.helmets},${d.vests},${d.zones}`)
+      .map((d) => `${d.day},${d.compliance ?? ''},${d.violations},${d.helmets},${d.vests},${d.zones}`)
       .join('\n');
     const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -100,7 +159,7 @@ export function AnalyticsView({ lang }: AnalyticsViewProps) {
             <div className="flex items-center justify-between">
               <h2 className="font-title text-[16px] font-semibold">{t.complianceTrendTitle}</h2>
               <span className="font-mono text-[13px] font-semibold text-compliant tabular-nums">
-                {t.avgPrefix} {avgCompliance}%
+                {t.avgPrefix} {avgCompliance}{avgCompliance !== '—' ? '%' : ''}
               </span>
             </div>
 
@@ -132,7 +191,7 @@ export function AnalyticsView({ lang }: AnalyticsViewProps) {
                   fill="none"
                   stroke="#1F3864"
                   strokeWidth="3"
-                  points={data
+                  points={safeData
                     .map((d, i) => {
                       const x = 65 + i * chartSpan;
                       const y = 170 - ((d.compliance - 80) / 20) * 150;
@@ -144,14 +203,14 @@ export function AnalyticsView({ lang }: AnalyticsViewProps) {
                 {/* Interactive Data points */}
                 {data.map((d, i) => {
                   const x = 65 + i * chartSpan;
-                  const y = 170 - ((d.compliance - 80) / 20) * 150;
+                  const y = 170 - (((d.compliance ?? 0) - 80) / 20) * 150;
                   const isHovered = hoveredIdx === i;
                   return (
                     <g
                       key={d.day}
                       tabIndex={0}
                       role="button"
-                      aria-label={`${d.day}: ${d.compliance}% compliance, ${d.violations} violations`}
+                      aria-label={`${d.day}: ${d.compliance ?? '—'}% compliance, ${d.violations} violations`}
                       onMouseEnter={() => setHoveredIdx(i)}
                       onMouseLeave={() => setHoveredIdx(null)}
                       onFocus={() => setHoveredIdx(i)}
@@ -185,7 +244,7 @@ export function AnalyticsView({ lang }: AnalyticsViewProps) {
                         fill="#1F3864"
                         className="font-mono font-semibold"
                       >
-                        {d.compliance}%
+                        {d.compliance != null ? `${d.compliance}%` : '—'}
                       </text>
 
                       {isHovered && (
@@ -197,7 +256,7 @@ export function AnalyticsView({ lang }: AnalyticsViewProps) {
                             fill="#1F2937"
                           />
                           <text x="8" y="16" fontSize="11" fill="#F9FAFB" className="font-mono font-semibold">
-                            {d.day}: {d.compliance}%
+                            {d.day}: {d.compliance != null ? `${d.compliance}%` : '—'}
                           </text>
                           <text x="8" y="31" fontSize="10" fill="#FDBA74" className="font-mono">
                             {d.violations} violations
@@ -285,7 +344,9 @@ export function AnalyticsView({ lang }: AnalyticsViewProps) {
             {data.map((row) => (
               <tr key={row.day}>
                 <td className="py-2.5 px-4 font-sans font-semibold">{row.day}</td>
-                <td className="py-2.5 px-4 text-end text-compliant font-semibold">{row.compliance}%</td>
+                <td className="py-2.5 px-4 text-end text-compliant font-semibold">
+                  {row.compliance != null ? `${row.compliance}%` : '—'}
+                </td>
                 <td className="py-2.5 px-4 text-end">{row.violations}</td>
                 <td className="py-2.5 px-4 text-end text-severity-critical">{row.helmets}</td>
                 <td className="py-2.5 px-4 text-end text-safety-orange">{row.vests}</td>

@@ -15,10 +15,20 @@ import { DEMO_USERS } from '../data/initialData';
 import { BrandLogo } from './BrandLogo';
 import { Modal } from './Modal';
 
+export interface LoginCredentials {
+  email: string;
+  password: string;
+}
+
 interface LoginViewProps {
   lang: Language;
   onChangeLang: (lang: Language) => void;
-  onLogin: (user: UserProfile, remember: boolean) => void;
+  /** Returns an error message string on failure, or null/void on success. */
+  onLogin: (
+    user: UserProfile,
+    remember: boolean,
+    credentials?: LoginCredentials
+  ) => void | Promise<string | null | void>;
 }
 
 export function LoginView({ lang, onChangeLang, onLogin }: LoginViewProps) {
@@ -32,7 +42,7 @@ export function LoginView({ lang, onChangeLang, onLogin }: LoginViewProps) {
   const [resetEmail, setResetEmail] = useState('');
   const [resetSent, setResetSent] = useState(false);
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const trimmed = email.trim().toLowerCase();
     if (!trimmed || !password.trim()) {
@@ -57,14 +67,22 @@ export function LoginView({ lang, onChangeLang, onLogin }: LoginViewProps) {
     }
 
     setError('');
-    onLogin(matchedUser, remember);
+    const result = await onLogin(matchedUser, remember, { email: trimmed, password });
+    if (typeof result === 'string' && result) {
+      setError(result);
+    }
   };
 
-  const handleQuickRole = (roleKey: 'admin' | 'manager' | 'supervisor') => {
+  const handleQuickRole = async (roleKey: 'admin' | 'manager' | 'supervisor') => {
     const user = DEMO_USERS[roleKey];
+    const pwd = 'HazardSense2026!';
     setEmail(user.email);
-    setPassword('HazardSense2026!');
-    onLogin(user, remember);
+    setPassword(pwd);
+    setError('');
+    const result = await onLogin(user, remember, { email: user.email, password: pwd });
+    if (typeof result === 'string' && result) {
+      setError(result);
+    }
   };
 
   const handleResetSubmit = (e: FormEvent) => {

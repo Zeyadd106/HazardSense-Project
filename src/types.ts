@@ -21,7 +21,7 @@ export interface UserProfile {
   name: string;
   nameAr: string;
   email: string;
-  role: 'Admin' | 'Safety Manager' | 'Supervisor';
+  role: 'Admin' | 'Safety Manager' | 'Supervisor' | (string & {});
   roleAr: string;
   avatarUrl: string;
 }

@@ -10,6 +10,7 @@ interface VideoAnalysisViewProps {
   clips: VideoClip[];
   snapshots: SnapshotItem[];
   onUploadClip: (file: File) => void;
+  onReRunScan?: (clipId: string) => Promise<void>;
 }
 
 export function VideoAnalysisView({
@@ -17,6 +18,7 @@ export function VideoAnalysisView({
   clips,
   snapshots,
   onUploadClip,
+  onReRunScan,
 }: VideoAnalysisViewProps) {
   const t = useT(lang);
   const [selectedClipId, setSelectedClipId] = useState<string>(clips[0]?.id || '');
@@ -35,11 +37,18 @@ export function VideoAnalysisView({
     }
   };
 
-  const handleRunScan = () => {
+  const handleRunScan = async () => {
+    if (!selectedClip) return;
     setAnalyzing(true);
-    window.setTimeout(() => {
+    if (!onReRunScan) {
+      window.setTimeout(() => setAnalyzing(false), 900);
+      return;
+    }
+    try {
+      await onReRunScan(selectedClip.id);
+    } finally {
       setAnalyzing(false);
-    }, 900);
+    }
   };
 
   return (

@@ -42,6 +42,8 @@ interface DashboardViewProps {
   onStartConference: () => void;
   onSimulateViolation: (capturedSnapshotDataUrl?: string | null) => void;
   searchQuery: string;
+  /** When true (backend mode), KPI counters reflect real data only — no demo offsets. */
+  liveCounts?: boolean;
 }
 
 export function DashboardView({
@@ -60,6 +62,7 @@ export function DashboardView({
   onStartConference,
   onSimulateViolation,
   searchQuery,
+  liveCounts = false,
 }: DashboardViewProps) {
   const t = useT(lang);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -86,20 +89,24 @@ export function DashboardView({
     (a) => a.status === 'active' && a.severity === 'high'
   ).length;
 
-  // Reactive violation strip counts derived from alerts state
-  const noHelmetCount = 5 + alerts.filter((a) => a.category === 'No Helmet').length;
-  const noVestCount = 2 + alerts.filter((a) => a.category === 'No Vest').length;
-  const zoneIntrusionCount = 1 + alerts.filter((a) => a.category === 'Zone Intrusion').length;
+  // Reactive violation strip counts derived from alerts state.
+  // Demo mode keeps baseline offsets for a populated dashboard; live mode
+  // reports only real alert counts.
+  const noHelmetCount = (liveCounts ? 0 : 5) + alerts.filter((a) => a.category === 'No Helmet').length;
+  const noVestCount = (liveCounts ? 0 : 2) + alerts.filter((a) => a.category === 'No Vest').length;
+  const zoneIntrusionCount = (liveCounts ? 0 : 1) + alerts.filter((a) => a.category === 'Zone Intrusion').length;
   const fallCount = alerts.filter((a) => a.category === 'Fall').length;
   const fireCount = alerts.filter((a) => a.category === 'Fire/Smoke').length;
 
   // Dynamic KPIs
-  const incidentsTodayCount = 11 + incidents.length;
+  const incidentsTodayCount = (liveCounts ? 0 : 11) + incidents.length;
   const enabledRulesCount = rules.filter((r) => r.enabled).length;
-  const compliancePct = Math.max(
-    72,
-    Math.min(99.5, 94.4 - totalActiveCount * 1.0 - (5 - enabledRulesCount) * 0.4)
-  ).toFixed(1);
+  const compliancePct = liveCounts
+    ? '—'
+    : Math.max(
+        72,
+        Math.min(99.5, 94.4 - totalActiveCount * 1.0 - (5 - enabledRulesCount) * 0.4)
+      ).toFixed(1);
 
   const statusText =
     sourceMode === 'live'
@@ -360,7 +367,7 @@ export function DashboardView({
             </div>
             <div className="flex flex-col gap-0.5">
               <span className="font-headline text-[22px] font-semibold leading-7 text-light-on-surface dark:text-dark-on-surface tabular-nums">
-                {compliancePct}%
+                {compliancePct}{compliancePct !== '—' ? '%' : ''}
               </span>
               <span className="font-body text-[12px] text-compliant">
                 {lang === 'ar' ? '+2.1% هذا الأسبوع' : '+2.1% this week'}
